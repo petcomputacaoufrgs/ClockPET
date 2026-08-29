@@ -1,0 +1,57 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace ClockPet.Api;
+
+[ApiController, Authorize, Route("api/time-entries")]
+public sealed class TimeEntriesController(AppDbContext db, TimeEntryService service) : ControllerBase
+{
+    private string UserId => User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)!.Value;
+    private bool Admin => User.IsInRole("Admin");
+    private IQueryable<TimeEntry> Query() => db.TimeEntries.Include(x => x.User).Include(x => x.Project).Where(x => Admin || x.UserId == UserId);
+
+    [HttpGet]
+    public async Task<IEnumerable<TimeEntryDto>> List(DateTimeOffset? from, DateTimeOffset? to, int? projectId, string? userId)
+    {
+        var q = Query();
+        if (from is not null) q = q.Where(x => x.StartTime >= from.Value.ToUniversalTime());
+        if (to is not null) q = q.Where(x => x.StartTime < to.Value.ToUniversalTime());
+        if (projectId is not null) q = q.Where(x => x.ProjectId == projectId);
+        if (Admin && !string.IsNullOrEmpty(userId)) q = q.Where(x => x.UserId == userId);
+        return (await q.OrderByDescending(x => x.StartTime).ToListAsync()).Select(x => x.ToDto());
+    }
+    [HttpGet("{id}")] public async Task<ActionResult<TimeEntryDto>> Get(int id) { var e = await Query().SingleOrDefaultAsync(x => x.Id == id); return e is null ? NotFound() : Ok(e.ToDto()); }
+    [HttpPost] public async Task<ActionResult<TimeEntryDto>> Create(TimeEntryRequest r) { var e = await service.CreateManualAsync(UserId, r); await db.Entry(e).Reference(x => x.User).LoadAsync(); await db.Entry(e).Reference(x => x.Project).LoadAsync(); return CreatedAtAction(nameof(Get), new { id = e.Id }, e.ToDto()); }
+    [Authorize(Roles = "Admin"), HttpPut("{id}")] public async Task<IActionResult> Update(int id, TimeEntryRequest r) { var e = await db.TimeEntries.FindAsync(id); if (e is null) return NotFound(); await service.UpdateAsync(e, r); return NoContent(); }
+    [Authorize(Roles = "Admin"), HttpDelete("{id}")] public async Task<IActionResult> Delete(int id) { var e = await db.TimeEntries.FindAsync(id); if (e is null) return NotFound(); db.TimeEntries.Remove(e); await db.SaveChangesAsync(); return NoContent(); }
+}
+
+[ApiController, Authorize, Route("api/timer")]
+public sealed class TimerController(AppDbContext db, TimeEntryService service) : ControllerBase
+{
+    private string UserId => User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)!.Value;
+    [HttpGet("current")] public async Task<ActionResult<TimeEntryDto>> Current() { var e = await db.TimeEntries.Include(x => x.User).Include(x => x.Project).SingleOrDefaultAsync(x => x.UserId == UserId && x.EndTime == null); return e is null ? NoContent() : Ok(e.ToDto()); }
+    [HttpPost("start")] public async Task<ActionResult<TimeEntryDto>> Start(TimerStartRequest r) { var e = await service.StartAsync(UserId, r); await db.Entry(e).Reference(x => x.User).LoadAsync(); await db.Entry(e).Reference(x => x.Project).LoadAsync(); return Ok(e.ToDto()); }
+    [HttpPost("stop")] public async Task<ActionResult<TimeEntryDto>> Stop(TimerStopRequest r) { var e = await service.StopAsync(UserId, r.Id); await db.Entry(e).Reference(x => x.User).LoadAsync(); await db.Entry(e).Reference(x => x.Project).LoadAsync(); return Ok(e.ToDto()); }
+}
+
+[ApiController, Authorize, Route("api/reports")]
+public sealed class ReportsController(AppDbContext db) : ControllerBase
+{
+    private string UserId => User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)!.Value;
+    private bool Admin => User.IsInRole("Admin");
+    private IQueryable<TimeEntry> Completed(DateTimeOffset? from, DateTimeOffset? to, int? projectId, string? userId) {
+        var q = db.TimeEntries.Include(x => x.User).Include(x => x.Project).Where(x => x.EndTime != null && (Admin || x.UserId == UserId));
+        if (from is not null) q = q.Where(x => x.StartTime >= from.Value.ToUniversalTime()); if (to is not null) q = q.Where(x => x.StartTime < to.Value.ToUniversalTime()); if (projectId is not null) q = q.Where(x => x.ProjectId == projectId); if (Admin && !string.IsNullOrEmpty(userId)) q = q.Where(x => x.UserId == userId); return q;
+    }
+    [HttpGet("dashboard")]
+    public async Task<object> Dashboard() {
+        var now = DateTimeOffset.UtcNow; var today = now.Date; var week = today.AddDays(-((int)now.DayOfWeek + 6) % 7); var month = new DateTimeOffset(now.Year, now.Month, 1, 0, 0, 0, TimeSpan.Zero);
+        var q = Completed(null, null, null, null); var rows = await q.ToListAsync();
+        double Hours(IEnumerable<TimeEntry> e) => e.Sum(x => (x.EndTime!.Value - x.StartTime).TotalHours);
+        return new { todayHours = Hours(rows.Where(x => x.StartTime >= today)), weekHours = Hours(rows.Where(x => x.StartTime >= week)), monthHours = Hours(rows.Where(x => x.StartTime >= month)), projects = rows.GroupBy(x => new { x.ProjectId, x.Project.Name }).Select(g => new { projectId = g.Key.ProjectId, projectName = g.Key.Name, hours = Hours(g) }) };
+    }
+    [HttpGet("projects")] public async Task<object> Projects(DateTimeOffset? from, DateTimeOffset? to, int? projectId, string? userId) { var rows = await Completed(from, to, projectId, userId).ToListAsync(); return rows.GroupBy(x => new { x.ProjectId, x.Project.Name }).Select(g => new { projectId = g.Key.ProjectId, projectName = g.Key.Name, hours = g.Sum(x => (x.EndTime!.Value - x.StartTime).TotalHours) }); }
+    [Authorize(Roles = "Admin"), HttpGet("users")] public async Task<object> Users(DateTimeOffset? from, DateTimeOffset? to, int? projectId, string? userId) { var rows = await Completed(from, to, projectId, userId).ToListAsync(); return rows.GroupBy(x => new { x.UserId, x.User.UserName }).Select(g => new { userId = g.Key.UserId, username = g.Key.UserName, hours = g.Sum(x => (x.EndTime!.Value - x.StartTime).TotalHours) }); }
+}
