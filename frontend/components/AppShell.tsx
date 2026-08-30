@@ -1,15 +1,50 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { api, User } from "@/lib/api";
+import { api, Entry, User } from "@/lib/api";
 import { useRouter } from "next/navigation";
+
+function formatElapsed(startTime: string) {
+  const diffMs = Math.max(0, Date.now() - new Date(startTime).getTime());
+  const totalSeconds = Math.floor(diffMs / 1000);
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+
+  if (hours > 0) return `${hours}h ${minutes.toString().padStart(2, "0")}m`;
+  if (minutes > 0) return `${minutes}m ${seconds.toString().padStart(2, "0")}s`;
+  return `${seconds}s`;
+}
+
 export default function AppShell({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<User>(); const router = useRouter();
+  const [user, setUser] = useState<User>();
+  const [activeTimers, setActiveTimers] = useState<Entry[]>([]);
+  const router = useRouter();
+
+  useEffect(() => {
+   if (!user) return;
+
+   const loadActiveTimers = async () => {
+     try {
+       const timers = await api<Entry[]>("/timer/active");
+       setActiveTimers(timers);
+     } catch {
+       setActiveTimers([]);
+     }
+   };
+
+   loadActiveTimers();
+   const interval = setInterval(loadActiveTimers, 15000);
+   return () => clearInterval(interval);
+  }, [user]);
+
   useEffect(() => { api<User>("/auth/me").then(setUser).catch(() => router.replace("/login")); }, [router]);
+
   async function logout() { await api("/auth/logout", { method: "POST" }); router.replace("/login"); }
   if (!user) return <main className="grid min-h-screen place-items-center text-slate-500">Carregando…</main>;
   const links = [["/dashboard", "Dashboard"], ["/time-entries", "Horas"], ["/projects", "Projetos"], ["/reports", "Relatórios"]];
   if (user.role === "Admin") links.push(["/admin/users", "Usuários"], ["/admin/time-entries", "Administração"]);
-  return <div className="min-h-screen"><header className="border-b bg-white"><div className="mx-auto flex max-w-6xl items-center gap-4 px-4 py-3"><Link href="/dashboard" className="text-lg font-bold text-indigo-700">ClockPET</Link><nav className="flex flex-1 gap-1 overflow-x-auto">{links.map(([href, label]) => <Link key={href} href={href} className="whitespace-nowrap rounded px-2 py-1.5 text-sm text-slate-600 hover:bg-slate-100">{label}</Link>)}</nav><span className="hidden text-sm text-slate-500 sm:block">{user.username}</span><button onClick={logout} className="text-slate-600 hover:bg-slate-100">Sair</button></div></header><main className="mx-auto max-w-6xl p-4 md:p-6">{children}</main></div>;
+
+  return <div className="min-h-screen"><header className="border-b bg-white"><div className="mx-auto flex max-w-6xl items-center gap-4 px-4 py-3"><Link href="/dashboard" className="text-lg font-bold text-indigo-700">ClockPET</Link><nav className="flex flex-1 gap-1 overflow-x-auto">{links.map(([href, label]) => <Link key={href} href={href} className="whitespace-nowrap rounded px-2 py-1.5 text-sm text-slate-600 hover:bg-slate-100">{label}</Link>)}</nav><span className="hidden text-sm text-slate-500 sm:block">{user.username}</span><button onClick={logout} className="text-slate-600 hover:bg-slate-100">Sair</button></div></header>{activeTimers.length > 0 && <div className="border-b bg-sky-50"><div className="mx-auto max-w-6xl px-4 py-4"><div className="flex items-center justify-between gap-3"><h2 className="text-sm font-semibold uppercase tracking-wide text-sky-800">Atividades em andamento</h2><span className="rounded-full bg-sky-100 px-2 py-0.5 text-xs font-medium text-sky-800">{activeTimers.length}</span></div><div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-3">{activeTimers.map(timer => <div key={timer.id} className="rounded-xl border border-sky-200 bg-white p-3 shadow-sm"><div className="flex items-center justify-between gap-2"><span className="inline-flex items-center gap-2 text-sm font-medium text-slate-700"><span className="h-3 w-3 rounded-full" style={{ backgroundColor: timer.projectColor || "#4F46E5" }} />{timer.projectName}</span><span className="text-xs text-slate-500">{timer.username}</span></div><p className="mt-2 text-sm text-slate-600">{timer.description}</p><p className="mt-2 text-xs font-medium text-sky-700">Há {formatElapsed(timer.startTime)}</p></div>)}</div></div></div>}{children}</div>;
 }
 
