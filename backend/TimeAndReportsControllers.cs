@@ -46,11 +46,20 @@ public sealed class ReportsController(AppDbContext db) : ControllerBase
         if (from is not null) q = q.Where(x => x.StartTime >= from.Value.ToUniversalTime()); if (to is not null) q = q.Where(x => x.StartTime < to.Value.ToUniversalTime()); if (projectId is not null) q = q.Where(x => x.ProjectId == projectId); if (Admin && !string.IsNullOrEmpty(userId)) q = q.Where(x => x.UserId == userId); return q;
     }
     [HttpGet("dashboard")]
-    public async Task<object> Dashboard() {
-        var now = DateTimeOffset.UtcNow; var today = now.Date; var week = today.AddDays(-((int)now.DayOfWeek + 6) % 7); var month = new DateTimeOffset(now.Year, now.Month, 1, 0, 0, 0, TimeSpan.Zero);
+    public async Task<object> Dashboard(int? timezoneOffsetMinutes = null) {
+        var offset = TimeSpan.FromMinutes(timezoneOffsetMinutes ?? 0);
+        var now = DateTimeOffset.UtcNow.ToOffset(offset);
+        var todayStart = new DateTimeOffset(now.Year, now.Month, now.Day, 0, 0, 0, offset);
+        var weekStart = todayStart.AddDays(-((int)now.DayOfWeek + 6) % 7);
+        var monthStart = new DateTimeOffset(now.Year, now.Month, 1, 0, 0, 0, offset);
+
+        var todayUtc = todayStart.UtcDateTime;
+        var weekUtc = weekStart.UtcDateTime;
+        var monthUtc = monthStart.UtcDateTime;
+
         var q = Completed(null, null, null, null); var rows = await q.ToListAsync();
         double Hours(IEnumerable<TimeEntry> e) => e.Sum(x => (x.EndTime!.Value - x.StartTime).TotalHours);
-        return new { todayHours = Hours(rows.Where(x => x.StartTime >= today)), weekHours = Hours(rows.Where(x => x.StartTime >= week)), monthHours = Hours(rows.Where(x => x.StartTime >= month)), projects = rows.GroupBy(x => new { x.ProjectId, x.Project.Name, x.Project.Color }).Select(g => new { projectId = g.Key.ProjectId, projectName = g.Key.Name, projectColor = g.Key.Color, hours = Hours(g) }) };
+        return new { todayHours = Hours(rows.Where(x => x.StartTime >= todayUtc)), weekHours = Hours(rows.Where(x => x.StartTime >= weekUtc)), monthHours = Hours(rows.Where(x => x.StartTime >= monthUtc)), projects = rows.GroupBy(x => new { x.ProjectId, x.Project.Name, x.Project.Color }).Select(g => new { projectId = g.Key.ProjectId, projectName = g.Key.Name, projectColor = g.Key.Color, hours = Hours(g) }) };
     }
     [HttpGet("projects")] public async Task<object> Projects(DateTimeOffset? from, DateTimeOffset? to, int? projectId, string? userId) { var rows = await Completed(from, to, projectId, userId).ToListAsync(); return rows.GroupBy(x => new { x.ProjectId, x.Project.Name, x.Project.Color }).Select(g => new { projectId = g.Key.ProjectId, projectName = g.Key.Name, projectColor = g.Key.Color, hours = g.Sum(x => (x.EndTime!.Value - x.StartTime).TotalHours) }); }
     [Authorize(Roles = "Admin"), HttpGet("users")] public async Task<object> Users(DateTimeOffset? from, DateTimeOffset? to, int? projectId, string? userId) { var rows = await Completed(from, to, projectId, userId).ToListAsync(); return rows.GroupBy(x => new { x.UserId, x.User.UserName }).Select(g => new { userId = g.Key.UserId, username = g.Key.UserName, hours = g.Sum(x => (x.EndTime!.Value - x.StartTime).TotalHours) }); }
