@@ -1,6 +1,149 @@
 "use client";
-import { useEffect, useState } from "react"; import AppShell from "@/components/AppShell"; import { api, Entry, Project } from "@/lib/api";
-export default function EntriesPage() { const [projects, setProjects] = useState<Project[]>([]); const [entries, setEntries] = useState<Entry[]>([]); const [timer, setTimer] = useState<Entry | null>(); const [projectId, setProjectId] = useState(""); const [description, setDescription] = useState(""); const [manualStart, setManualStart] = useState(""); const [manualEnd, setManualEnd] = useState(""); const [message, setMessage] = useState(""); const refresh = () => { api<Project[]>("/projects").then(setProjects); api<Entry[]>("/time-entries").then(setEntries); api<Entry>("/timer/current").then(setTimer).catch(() => setTimer(null)); }; useEffect(refresh, []);
- async function timerAction() { try { if (timer) await api("/timer/stop", { method: "POST", body: JSON.stringify({ id: timer.id }) }); else await api("/timer/start", { method: "POST", body: JSON.stringify({ projectId: Number(projectId), description }) }); setDescription(""); setMessage("Timer atualizado."); refresh(); } catch (e) { setMessage(e instanceof Error ? e.message : "Erro."); } }
- async function manual(e: React.FormEvent) { e.preventDefault(); try { await api("/time-entries", { method: "POST", body: JSON.stringify({ projectId: Number(projectId), description, startTime: new Date(manualStart).toISOString(), endTime: new Date(manualEnd).toISOString() }) }); setMessage("Registro manual criado."); setManualStart(""); setManualEnd(""); setDescription(""); refresh(); } catch (e) { setMessage(e instanceof Error ? e.message : "Erro."); } }
- return <AppShell><h1 className="mb-6 text-2xl font-bold">Registro de horas</h1><section className="mb-6 rounded-xl bg-white p-5 shadow-sm ring-1 ring-slate-200"><h2 className="mb-4 font-semibold">{timer ? `Timer: ${timer.projectName}` : "Iniciar timer"}</h2>{!timer && <div className="grid gap-3 sm:grid-cols-2"><select value={projectId} onChange={e => setProjectId(e.target.value)} required><option value="">Selecione o projeto</option>{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select><input placeholder="Descrição do trabalho" value={description} onChange={e => setDescription(e.target.value)} /></div>}<button disabled={!timer && !projectId} onClick={timerAction} className={`mt-4 text-white ${timer ? "bg-red-600" : "bg-indigo-600"}`}>{timer ? "Parar timer" : "Iniciar timer"}</button>{message && <p className="mt-3 text-sm text-slate-600">{message}</p>}</section><form onSubmit={manual} className="mb-6 rounded-xl bg-white p-5 shadow-sm ring-1 ring-slate-200"><h2 className="mb-4 font-semibold">Registro manual</h2><div className="grid gap-3 md:grid-cols-4"><select value={projectId} onChange={e => setProjectId(e.target.value)} required><option value="">Projeto</option>{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select><input type="datetime-local" value={manualStart} onChange={e => setManualStart(e.target.value)} required /><input type="datetime-local" value={manualEnd} onChange={e => setManualEnd(e.target.value)} required /><input placeholder="Descrição" value={description} onChange={e => setDescription(e.target.value)} required /></div><button className="mt-4 bg-slate-800 text-white">Salvar registro</button></form><section className="rounded-xl bg-white p-5 shadow-sm ring-1 ring-slate-200"><h2 className="mb-4 font-semibold">Histórico</h2><div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="border-b text-slate-500"><tr><th className="p-2">Data</th><th className="p-2">Projeto</th><th className="p-2">Descrição</th><th className="p-2">Duração</th></tr></thead><tbody>{entries.map(e => <tr key={e.id} className="border-b"><td className="p-2">{new Date(e.startTime).toLocaleDateString("pt-BR")}</td><td className="p-2">{e.projectName}</td><td className="p-2">{e.description}</td><td className="p-2">{e.endTime ? `${((new Date(e.endTime).getTime() - new Date(e.startTime).getTime()) / 3600000).toFixed(1)} h` : "Em curso"}</td></tr>)}</tbody></table></div></section></AppShell>; }
+
+import { useEffect, useState } from "react";
+import AppShell from "@/components/AppShell";
+import { api, Entry, Project } from "@/lib/api";
+
+export default function EntriesPage() {
+ const [projects, setProjects] = useState<Project[]>([]);
+ const [entries, setEntries] = useState<Entry[]>([]);
+ const [timer, setTimer] = useState<Entry | null>();
+ const [projectId, setProjectId] = useState("");
+ const [description, setDescription] = useState("");
+ const [startTime, setStartTime] = useState("09:00");
+ const [endTime, setEndTime] = useState("10:00");
+ const [message, setMessage] = useState("");
+
+ const refresh = () => {
+   api<Project[]>("/projects").then(setProjects);
+   api<Entry[]>("/time-entries").then(setEntries);
+   api<Entry>("/timer/current").then(setTimer).catch(() => setTimer(null));
+ };
+
+ useEffect(refresh, []);
+
+ async function timerAction() {
+   try {
+     if (timer) await api("/timer/stop", { method: "POST", body: JSON.stringify({ id: timer.id }) });
+     else await api("/timer/start", { method: "POST", body: JSON.stringify({ projectId: Number(projectId), description }) });
+     setDescription("");
+     setMessage("Timer atualizado.");
+     refresh();
+   } catch (e) {
+     setMessage(e instanceof Error ? e.message : "Erro.");
+   }
+ }
+
+ async function manual(e: React.FormEvent) {
+   e.preventDefault();
+   try {
+     if (!startTime || !endTime) throw new Error("Informe o horário de início e fim.");
+
+     const [startHour, startMinute] = startTime.split(":").map(Number);
+     const [endHour, endMinute] = endTime.split(":").map(Number);
+     const startDate = new Date();
+     startDate.setHours(startHour, startMinute, 0, 0);
+
+     const endDate = new Date(startDate);
+     endDate.setHours(endHour, endMinute, 0, 0);
+     if (endDate <= startDate) endDate.setDate(endDate.getDate() + 1);
+
+     const durationHours = (endDate.getTime() - startDate.getTime()) / 3600000;
+     if (durationHours <= 0 || durationHours > 24) throw new Error("O intervalo deve ter até 24 horas e ser maior que zero.");
+
+     await api("/time-entries", { method: "POST", body: JSON.stringify({ projectId: Number(projectId), description, startTime: startDate.toISOString(), endTime: endDate.toISOString() }) });
+     setMessage("Registro manual criado.");
+     setStartTime("09:00");
+     setEndTime("10:00");
+     setDescription("");
+     refresh();
+   } catch (e) {
+     setMessage(e instanceof Error ? e.message : "Erro.");
+   }
+ }
+
+ return (
+   <AppShell>
+     <h1 className="mb-6 text-2xl font-bold">Registro de horas</h1>
+
+     <section className="mb-6 rounded-xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
+       <h2 className="mb-4 font-semibold">
+         {timer ? (
+           <span className="inline-flex items-center gap-2">
+             <span className="h-3 w-3 rounded-full" style={{ backgroundColor: timer.projectColor }} />
+             <span>Timer: {timer.projectName}</span>
+           </span>
+         ) : (
+           "Iniciar timer"
+         )}
+       </h2>
+
+       {!timer && (
+         <div className="grid gap-3 sm:grid-cols-2">
+           <select value={projectId} onChange={e => setProjectId(e.target.value)} required>
+             <option value="">Selecione o projeto</option>
+             {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+           </select>
+           <input placeholder="Descrição do trabalho" value={description} onChange={e => setDescription(e.target.value)} />
+         </div>
+       )}
+
+       <button disabled={!timer && !projectId} onClick={timerAction} className={`mt-4 text-white ${timer ? "bg-red-600" : "bg-indigo-600"}`}>
+         {timer ? "Parar timer" : "Iniciar timer"}
+       </button>
+       {message && <p className="mt-3 text-sm text-slate-600">{message}</p>}
+     </section>
+
+     <form onSubmit={manual} className="mb-6 rounded-xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
+       <h2 className="mb-4 font-semibold">Registro manual</h2>
+       <div className="grid gap-3 md:grid-cols-4">
+         <select value={projectId} onChange={e => setProjectId(e.target.value)} required>
+           <option value="">Projeto</option>
+           {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+         </select>
+         <label className="flex flex-col gap-1 text-sm text-slate-600">
+           <span>Início</span>
+           <input type="time" value={startTime} onChange={e => setStartTime(e.target.value)} required />
+         </label>
+         <label className="flex flex-col gap-1 text-sm text-slate-600">
+           <span>Fim</span>
+           <input type="time" value={endTime} onChange={e => setEndTime(e.target.value)} required />
+         </label>
+         <input placeholder="Descrição" value={description} onChange={e => setDescription(e.target.value)} required />
+       </div>
+       <button className="mt-4 bg-slate-800 text-white">Salvar registro</button>
+     </form>
+
+     <section className="rounded-xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
+       <h2 className="mb-4 font-semibold">Histórico</h2>
+       <div className="overflow-x-auto">
+         <table className="w-full text-left text-sm">
+           <thead className="border-b text-slate-500">
+             <tr>
+               <th className="p-2">Data</th>
+               <th className="p-2">Projeto</th>
+               <th className="p-2">Descrição</th>
+               <th className="p-2">Duração</th>
+             </tr>
+           </thead>
+           <tbody>
+             {entries.map(e => (
+               <tr key={e.id} className="border-b">
+                 <td className="p-2">{new Date(e.startTime).toLocaleDateString("pt-BR")}</td>
+                 <td className="p-2">
+                   <span className="inline-flex items-center gap-2">
+                     <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: e.projectColor }} />
+                     <span>{e.projectName}</span>
+                   </span>
+                 </td>
+                 <td className="p-2">{e.description}</td>
+                 <td className="p-2">{e.endTime ? `${((new Date(e.endTime).getTime() - new Date(e.startTime).getTime()) / 3600000).toFixed(1)} h` : "Em curso"}</td>
+               </tr>
+             ))}
+           </tbody>
+         </table>
+       </div>
+     </section>
+   </AppShell>
+ );
+}

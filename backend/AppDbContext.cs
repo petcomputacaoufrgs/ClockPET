@@ -16,6 +16,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
         {
             e.Property(x => x.Name).HasMaxLength(150).IsRequired();
             e.Property(x => x.Description).HasMaxLength(1000);
+            e.Property(x => x.Color).HasMaxLength(7).HasDefaultValue("#4F46E5").IsRequired();
             e.HasIndex(x => x.Name).IsUnique();
         });
         builder.Entity<TimeEntry>(e =>

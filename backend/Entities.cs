@@ -14,6 +14,7 @@ public sealed class Project
     public int Id { get; set; }
     public required string Name { get; set; }
     public string? Description { get; set; }
+    public string Color { get; set; } = "#4F46E5";
     public bool Active { get; set; } = true;
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public ICollection<TimeEntry> TimeEntries { get; set; } = new List<TimeEntry>();
