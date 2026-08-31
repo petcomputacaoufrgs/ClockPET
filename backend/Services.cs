@@ -47,6 +47,31 @@ public sealed class ExcelHoursReportService
             details.Column(column).AdjustToContents();
         }
 
+        var participation = workbook.Worksheets.Add("Usuário por projeto");
+        participation.Cell("A1").Value = "Participação por usuário e projeto";
+        participation.Cell("A2").Value = "Usuário";
+        participation.Cell("B2").Value = "Projeto";
+        participation.Cell("C2").Value = "Total de horas";
+        participation.Cell("D2").Value = "Total (hh:mm)";
+
+        var userProjectTotals = rows
+            .Where(x => x.EndTime is not null)
+            .GroupBy(x => new { x.User.UserName, x.Project.Name })
+            .Select(g => new { User = g.Key.UserName ?? "Usuário", Project = g.Key.Name, TotalHours = g.Sum(x => (x.EndTime!.Value - x.StartTime).TotalHours) })
+            .OrderByDescending(x => x.TotalHours)
+            .ToList();
+
+        for (var i = 0; i < userProjectTotals.Count; i++)
+        {
+            var rowIndex = i + 3;
+            var total = TimeSpan.FromHours(userProjectTotals[i].TotalHours);
+            participation.Cell(rowIndex, 1).Value = userProjectTotals[i].User;
+            participation.Cell(rowIndex, 2).Value = userProjectTotals[i].Project;
+            participation.Cell(rowIndex, 3).Value = userProjectTotals[i].TotalHours;
+            participation.Cell(rowIndex, 3).Style.NumberFormat.Format = "0.00";
+            participation.Cell(rowIndex, 4).Value = $"{(int)total.TotalHours:00}:{total.Minutes:00}";
+        }
+
         var summary = workbook.Worksheets.Add("Resumo");
         summary.Cell("A1").Value = "Por usuário";
         summary.Cell("A2").Value = "Usuário";
@@ -92,6 +117,7 @@ public sealed class ExcelHoursReportService
             summary.Cell(rowIndex, 7).Value = $"{(int)total.TotalHours:00}:{total.Minutes:00}";
         }
 
+        participation.Columns("A", "D").AdjustToContents();
         summary.Columns("A", "G").AdjustToContents();
 
         using var stream = new MemoryStream();
