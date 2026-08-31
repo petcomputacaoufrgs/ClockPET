@@ -39,13 +39,25 @@ public sealed class TimerController(AppDbContext db, TimeEntryService service) :
 }
 
 [ApiController, Authorize, Route("api/reports")]
-public sealed class ReportsController(AppDbContext db) : ControllerBase
+public sealed class ReportsController(AppDbContext db, ExcelHoursReportService excelReportService) : ControllerBase
 {
     private string UserId => User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)!.Value;
     private bool Admin => User.IsInRole("Admin");
     private IQueryable<TimeEntry> Completed(DateTimeOffset? from, DateTimeOffset? to, int? projectId, string? userId) {
         var q = db.TimeEntries.Include(x => x.User).Include(x => x.Project).Where(x => x.EndTime != null && (Admin || x.UserId == UserId));
         if (from is not null) q = q.Where(x => x.StartTime >= from.Value.ToUniversalTime()); if (to is not null) q = q.Where(x => x.StartTime < to.Value.ToUniversalTime()); if (projectId is not null) q = q.Where(x => x.ProjectId == projectId); if (Admin && !string.IsNullOrEmpty(userId)) q = q.Where(x => x.UserId == userId); return q;
+    }
+    [HttpGet("hours/excel")]
+    public async Task<IActionResult> ExportExcel()
+    {
+        var rows = await Completed(null, null, null, null)
+            .OrderByDescending(x => x.StartTime)
+            .ToListAsync();
+
+        var fileName = $"relatorio-horas-{DateTime.UtcNow:yyyy-MM-dd}.xlsx";
+        var workbookBytes = await excelReportService.GenerateAsync(rows);
+
+        return File(workbookBytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fileName);
     }
     [HttpGet("dashboard")]
     public async Task<object> Dashboard(int? timezoneOffsetMinutes = null) {

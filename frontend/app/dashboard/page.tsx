@@ -1,7 +1,7 @@
 "use client";
-import { useEffect, useState } from "react"; import AppShell from "@/components/AppShell"; import { api, Entry } from "@/lib/api";
+import { useEffect, useState } from "react"; import AppShell from "@/components/AppShell"; import { api, Entry, formatHoursMinutes } from "@/lib/api";
 type Dashboard = { todayHours: number; weekHours: number; monthHours: number; projects: { projectId: number; projectName: string; projectColor: string; hours: number }[] };
-const hours = (n: number) => `${n.toFixed(1)} h`;
+const hours = (n: number) => formatHoursMinutes(n);
 export default function DashboardPage() { const [data, setData] = useState<Dashboard>(); const [timer, setTimer] = useState<Entry | null>();
   useEffect(() => {
     const offsetMinutes = -new Date().getTimezoneOffset();

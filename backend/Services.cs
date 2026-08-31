@@ -1,7 +1,104 @@
+using ClosedXML.Excel;
 using Microsoft.EntityFrameworkCore;
 using System.ComponentModel.DataAnnotations;
 
 namespace ClockPet.Api;
+
+public sealed class ExcelHoursReportService
+{
+    public async Task<byte[]> GenerateAsync(IEnumerable<TimeEntry> entries)
+    {
+        var rows = (await Task.FromResult(entries.OrderByDescending(x => x.StartTime).ToList()));
+
+        using var workbook = new XLWorkbook();
+
+        var details = workbook.Worksheets.Add("Registros");
+        details.Cell("A1").Value = "Usuário";
+        details.Cell("B1").Value = "Projeto";
+        details.Cell("C1").Value = "Data";
+        details.Cell("D1").Value = "Início";
+        details.Cell("E1").Value = "Fim";
+        details.Cell("F1").Value = "Duração (horas)";
+        details.Cell("G1").Value = "Duração (hh:mm)";
+        details.Cell("H1").Value = "Observação";
+
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var entry = rows[i];
+            var duration = entry.EndTime is null ? TimeSpan.Zero : entry.EndTime.Value - entry.StartTime;
+            var rowIndex = i + 2;
+
+            details.Cell(rowIndex, 1).Value = entry.User.UserName ?? string.Empty;
+            details.Cell(rowIndex, 2).Value = entry.Project.Name;
+            details.Cell(rowIndex, 3).Value = entry.StartTime.LocalDateTime.Date;
+            details.Cell(rowIndex, 3).Style.NumberFormat.Format = "dd/MM/yyyy";
+            details.Cell(rowIndex, 4).Value = entry.StartTime.LocalDateTime.TimeOfDay;
+            details.Cell(rowIndex, 4).Style.NumberFormat.Format = "hh:mm";
+            details.Cell(rowIndex, 5).Value = (entry.EndTime ?? entry.StartTime).LocalDateTime.TimeOfDay;
+            details.Cell(rowIndex, 5).Style.NumberFormat.Format = "hh:mm";
+            details.Cell(rowIndex, 6).Value = duration.TotalHours;
+            details.Cell(rowIndex, 6).Style.NumberFormat.Format = "0.00";
+            details.Cell(rowIndex, 7).Value = duration == TimeSpan.Zero ? "00:00" : $"{(int)duration.TotalHours:00}:{duration.Minutes:00}";
+            details.Cell(rowIndex, 8).Value = entry.Description ?? string.Empty;
+        }
+
+        foreach (var column in new[] { "A", "B", "C", "D", "E", "F", "G", "H" })
+        {
+            details.Column(column).AdjustToContents();
+        }
+
+        var summary = workbook.Worksheets.Add("Resumo");
+        summary.Cell("A1").Value = "Por usuário";
+        summary.Cell("A2").Value = "Usuário";
+        summary.Cell("B2").Value = "Total de horas";
+        summary.Cell("C2").Value = "Total (hh:mm)";
+
+        var userTotals = rows
+            .Where(x => x.EndTime is not null)
+            .GroupBy(x => x.User.UserName ?? "Usuário")
+            .Select(g => new { User = g.Key, TotalHours = g.Sum(x => (x.EndTime!.Value - x.StartTime).TotalHours) })
+            .OrderByDescending(x => x.TotalHours)
+            .ToList();
+
+        for (var i = 0; i < userTotals.Count; i++)
+        {
+            var rowIndex = i + 3;
+            var total = TimeSpan.FromHours(userTotals[i].TotalHours);
+            summary.Cell(rowIndex, 1).Value = userTotals[i].User;
+            summary.Cell(rowIndex, 2).Value = userTotals[i].TotalHours;
+            summary.Cell(rowIndex, 2).Style.NumberFormat.Format = "0.00";
+            summary.Cell(rowIndex, 3).Value = $"{(int)total.TotalHours:00}:{total.Minutes:00}";
+        }
+
+        summary.Cell("E1").Value = "Por projeto";
+        summary.Cell("E2").Value = "Projeto";
+        summary.Cell("F2").Value = "Total de horas";
+        summary.Cell("G2").Value = "Total (hh:mm)";
+
+        var projectTotals = rows
+            .Where(x => x.EndTime is not null)
+            .GroupBy(x => x.Project.Name)
+            .Select(g => new { Project = g.Key, TotalHours = g.Sum(x => (x.EndTime!.Value - x.StartTime).TotalHours) })
+            .OrderByDescending(x => x.TotalHours)
+            .ToList();
+
+        for (var i = 0; i < projectTotals.Count; i++)
+        {
+            var rowIndex = i + 3;
+            var total = TimeSpan.FromHours(projectTotals[i].TotalHours);
+            summary.Cell(rowIndex, 5).Value = projectTotals[i].Project;
+            summary.Cell(rowIndex, 6).Value = projectTotals[i].TotalHours;
+            summary.Cell(rowIndex, 6).Style.NumberFormat.Format = "0.00";
+            summary.Cell(rowIndex, 7).Value = $"{(int)total.TotalHours:00}:{total.Minutes:00}";
+        }
+
+        summary.Columns("A", "G").AdjustToContents();
+
+        using var stream = new MemoryStream();
+        workbook.SaveAs(stream);
+        return stream.ToArray();
+    }
+}
 
 public sealed class TimeEntryService(AppDbContext db)
 {

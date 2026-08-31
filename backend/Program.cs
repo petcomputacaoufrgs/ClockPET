@@ -8,6 +8,7 @@ builder.Services.AddIdentity<ApplicationUser, IdentityRole>(o => { o.Password.Re
     .AddEntityFrameworkStores<AppDbContext>().AddDefaultTokenProviders();
 builder.Services.ConfigureApplicationCookie(o => { o.Cookie.Name = "clockpet.auth"; o.Cookie.HttpOnly = true; o.Cookie.SameSite = SameSiteMode.Lax; o.Events.OnRedirectToLogin = c => { c.Response.StatusCode = StatusCodes.Status401Unauthorized; return Task.CompletedTask; }; o.Events.OnRedirectToAccessDenied = c => { c.Response.StatusCode = StatusCodes.Status403Forbidden; return Task.CompletedTask; }; });
 builder.Services.AddScoped<TimeEntryService>();
+builder.Services.AddScoped<ExcelHoursReportService>();
 builder.Services.AddControllers();
 builder.Services.AddProblemDetails();
 

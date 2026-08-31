@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import AppShell from "@/components/AppShell";
-import { api, Entry, Project, User } from "@/lib/api";
+import { api, Entry, formatDurationMs, Project, User } from "@/lib/api";
 
 export default function EntriesPage() {
  const [projects, setProjects] = useState<Project[]>([]);
@@ -165,7 +165,7 @@ export default function EntriesPage() {
                    </div>
                  </div>
                  <div className="mt-3 flex items-center justify-between gap-2">
-                   <span className="text-xs font-medium text-sky-700">Iniciada há {Math.max(0, (Date.now() - new Date(activity.startedAt).getTime()) / 60000).toFixed(0)} min</span>
+                   <span className="text-xs font-medium text-sky-700">Iniciada há {formatDurationMs(Math.max(0, Date.now() - new Date(activity.startedAt).getTime()))}</span>
                    {canJoin && activityId && (
                      <button type="button" onClick={() => joinActivity(activityId)} className="rounded bg-sky-600 px-2 py-1 text-xs font-medium text-white">
                        Participar
@@ -205,7 +205,7 @@ export default function EntriesPage() {
                    </span>
                  </td>
                  <td className="p-2">{e.description}</td>
-                 <td className="p-2">{e.endTime ? `${((new Date(e.endTime).getTime() - new Date(e.startTime).getTime()) / 3600000).toFixed(1)} h` : "Em curso"}</td>
+                 <td className="p-2">{e.endTime ? formatDurationMs(new Date(e.endTime).getTime() - new Date(e.startTime).getTime()) : "Em curso"}</td>
                </tr>
              ))}
            </tbody>
