@@ -19,7 +19,7 @@ public sealed class TimeEntriesController(AppDbContext db, TimeEntryService serv
         if (to is not null) q = q.Where(x => x.StartTime < to.Value.ToUniversalTime());
         if (projectId is not null) q = q.Where(x => x.ProjectId == projectId);
         if (Admin && !string.IsNullOrEmpty(userId)) q = q.Where(x => x.UserId == userId);
-        return (await q.OrderByDescending(x => x.StartTime).ToListAsync()).Select(x => x.ToDto());
+        return (await q.OrderByDescending(x => x.StartTime).Take(15).ToListAsync()).Select(x => x.ToDto());
     }
     [HttpGet("{id}")] public async Task<ActionResult<TimeEntryDto>> Get(int id) { var e = await Query().SingleOrDefaultAsync(x => x.Id == id); return e is null ? NotFound() : Ok(e.ToDto()); }
     [HttpPost] public async Task<ActionResult<TimeEntryDto>> Create(TimeEntryRequest r) { var e = await service.CreateManualAsync(UserId, r); await db.Entry(e).Reference(x => x.User).LoadAsync(); await db.Entry(e).Reference(x => x.Project).LoadAsync(); return CreatedAtAction(nameof(Get), new { id = e.Id }, e.ToDto()); }

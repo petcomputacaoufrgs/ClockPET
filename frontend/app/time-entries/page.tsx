@@ -115,7 +115,8 @@ export default function EntriesPage() {
      </form>
 
      <section className="rounded-xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
-       <h2 className="mb-4 font-semibold">Histórico</h2>
+       <h2 className="mb-1 font-semibold">Histórico</h2>
+       <p className="mb-4 text-sm text-slate-500">Últimas 15 atividades</p>
        <div className="overflow-x-auto">
          <table className="w-full text-left text-sm">
            <thead className="border-b text-slate-500">
