@@ -16,6 +16,7 @@ O banco é persistido no volume `postgres_data`. Na inicialização a API aplica
 - A API obtém o usuário da sessão, não de IDs enviados pelo cliente.
 - Somente Admin gerencia usuários, projetos e lançamentos de terceiros.
 - Cada usuário pode manter somente um timer ativo. O horário é definido no backend em UTC.
+- Usuários podem participar de atividades em andamento já iniciadas por outros colaboradores; quando mais de uma pessoa participa da mesma atividade, a duração é somada ao projeto geral e também ao total do usuário que a registrou.
 - Projetos inativos preservam o histórico e não aceitam novos lançamentos.
 
 ## Desenvolvimento local

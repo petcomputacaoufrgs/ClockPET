@@ -34,6 +34,7 @@ public sealed class TimerController(AppDbContext db, TimeEntryService service) :
     [HttpGet("current")] public async Task<ActionResult<TimeEntryDto>> Current() { var e = await db.TimeEntries.Include(x => x.User).Include(x => x.Project).SingleOrDefaultAsync(x => x.UserId == UserId && x.EndTime == null); return e is null ? NoContent() : Ok(e.ToDto()); }
     [HttpGet("active")] public async Task<IEnumerable<TimeEntryDto>> Active() => await db.TimeEntries.Include(x => x.User).Include(x => x.Project).Where(x => x.EndTime == null).OrderByDescending(x => x.StartTime).Select(x => x.ToDto()).ToListAsync();
     [HttpPost("start")] public async Task<ActionResult<TimeEntryDto>> Start(TimerStartRequest r) { var e = await service.StartAsync(UserId, r); await db.Entry(e).Reference(x => x.User).LoadAsync(); await db.Entry(e).Reference(x => x.Project).LoadAsync(); return Ok(e.ToDto()); }
+    [HttpPost("join")] public async Task<ActionResult<TimeEntryDto>> Join(TimerJoinRequest r) { var e = await service.JoinAsync(UserId, r); await db.Entry(e).Reference(x => x.User).LoadAsync(); await db.Entry(e).Reference(x => x.Project).LoadAsync(); return Ok(e.ToDto()); }
     [HttpPost("stop")] public async Task<ActionResult<TimeEntryDto>> Stop(TimerStopRequest r) { var e = await service.StopAsync(UserId, r.Id); await db.Entry(e).Reference(x => x.User).LoadAsync(); await db.Entry(e).Reference(x => x.Project).LoadAsync(); return Ok(e.ToDto()); }
 }
 

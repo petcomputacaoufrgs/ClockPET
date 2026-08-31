@@ -8,6 +8,7 @@ public record UserUpdateRequest([Required, StringLength(256)] string Username, s
 public record ProjectRequest([Required, StringLength(150)] string Name, [StringLength(1000)] string? Description, [Required, StringLength(7), RegularExpression("^#[0-9A-Fa-f]{6}$")] string Color = "#4F46E5", bool Active = true);
 public record TimeEntryRequest([Range(1, int.MaxValue)] int ProjectId, DateTimeOffset StartTime, DateTimeOffset EndTime, [Required, StringLength(1000)] string Description);
 public record TimerStartRequest([Range(1, int.MaxValue)] int ProjectId, [Required, StringLength(1000)] string Description);
+public record TimerJoinRequest([Range(1, int.MaxValue)] int? Id = null, [Range(1, int.MaxValue)] int? ProjectId = null, [StringLength(1000)] string? Description = null);
 public record TimerStopRequest([Range(1, int.MaxValue)] int Id);
 
 public record UserDto(string Id, string Username, string Role, bool Active, DateTimeOffset CreatedAt);

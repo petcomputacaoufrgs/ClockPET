@@ -25,6 +25,34 @@ public sealed class TimeEntryService(AppDbContext db)
         return entry;
     }
 
+    public async Task<TimeEntry> JoinAsync(string userId, TimerJoinRequest request)
+    {
+        if (request.Id is null && request.ProjectId is null) throw new ValidationException("Informe a atividade em andamento para participar.");
+        if (await db.TimeEntries.AnyAsync(x => x.UserId == userId && x.EndTime == null)) throw new ValidationException("Já existe um timer ativo para este usuário.");
+
+        TimeEntry activeEntry;
+        if (request.Id is not null)
+        {
+            activeEntry = await db.TimeEntries.Include(x => x.Project).SingleOrDefaultAsync(x => x.Id == request.Id.Value && x.EndTime == null)
+                ?? throw new KeyNotFoundException("Atividade em andamento não encontrada.");
+        }
+        else
+        {
+            activeEntry = await db.TimeEntries.Include(x => x.Project)
+                .Where(x => x.ProjectId == request.ProjectId!.Value && x.EndTime == null)
+                .OrderByDescending(x => x.StartTime)
+                .FirstOrDefaultAsync()
+                ?? throw new KeyNotFoundException("Não há atividade em andamento para este projeto.");
+        }
+
+        await EnsureProjectActive(activeEntry.ProjectId);
+        var description = string.IsNullOrWhiteSpace(request.Description) ? activeEntry.Description : request.Description.Trim();
+        var entry = new TimeEntry { UserId = userId, ProjectId = activeEntry.ProjectId, StartTime = DateTimeOffset.UtcNow, Description = description };
+        db.TimeEntries.Add(entry);
+        await db.SaveChangesAsync();
+        return entry;
+    }
+
     public async Task<TimeEntry> StopAsync(string userId, int id)
     {
         var entry = await db.TimeEntries.SingleOrDefaultAsync(x => x.Id == id && x.UserId == userId && x.EndTime == null)

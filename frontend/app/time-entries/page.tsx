@@ -2,11 +2,13 @@
 
 import { useEffect, useState } from "react";
 import AppShell from "@/components/AppShell";
-import { api, Entry, Project } from "@/lib/api";
+import { api, Entry, Project, User } from "@/lib/api";
 
 export default function EntriesPage() {
  const [projects, setProjects] = useState<Project[]>([]);
  const [entries, setEntries] = useState<Entry[]>([]);
+ const [activeActivities, setActiveActivities] = useState<Entry[]>([]);
+ const [user, setUser] = useState<User>();
  const [timer, setTimer] = useState<Entry | null>();
  const [projectId, setProjectId] = useState("");
  const [description, setDescription] = useState("");
@@ -17,10 +19,22 @@ export default function EntriesPage() {
  const refresh = () => {
    api<Project[]>("/projects").then(setProjects);
    api<Entry[]>("/time-entries").then(setEntries);
+   api<Entry[]>("/timer/active").then(setActiveActivities).catch(() => setActiveActivities([]));
    api<Entry>("/timer/current").then(setTimer).catch(() => setTimer(null));
+   api<User>("/auth/me").then(setUser).catch(() => setUser(undefined));
  };
 
  useEffect(refresh, []);
+
+ async function joinActivity(activityId: number) {
+   try {
+     await api("/timer/join", { method: "POST", body: JSON.stringify({ id: activityId }) });
+     setMessage("Você entrou na atividade em andamento.");
+     refresh();
+   } catch (e) {
+     setMessage(e instanceof Error ? e.message : "Erro ao participar da atividade.");
+   }
+ }
 
  async function timerAction() {
    try {
@@ -113,6 +127,38 @@ export default function EntriesPage() {
        </div>
        <button className="mt-4 bg-slate-800 text-white">Salvar registro</button>
      </form>
+
+     {!timer && activeActivities.length > 0 && (
+       <section className="mb-6 rounded-xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
+         <h2 className="mb-4 font-semibold">Participar de atividade em andamento</h2>
+         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+           {activeActivities.map(activity => {
+             const isCurrentUser = activity.userId === user?.id;
+             const canJoin = !isCurrentUser && !timer;
+             return (
+               <div key={activity.id} className="rounded-xl border border-sky-200 bg-sky-50 p-3">
+                 <div className="flex items-center justify-between gap-2">
+                   <span className="inline-flex items-center gap-2 text-sm font-medium text-slate-700">
+                     <span className="h-3 w-3 rounded-full" style={{ backgroundColor: activity.projectColor }} />
+                     {activity.projectName}
+                   </span>
+                   <span className="text-xs text-slate-500">{activity.username}</span>
+                 </div>
+                 <p className="mt-2 text-sm text-slate-600">{activity.description}</p>
+                 <div className="mt-3 flex items-center justify-between gap-2">
+                   <span className="text-xs font-medium text-sky-700">Iniciada há {Math.max(0, (Date.now() - new Date(activity.startTime).getTime()) / 60000).toFixed(0)} min</span>
+                   {canJoin && (
+                     <button type="button" onClick={() => joinActivity(activity.id)} className="rounded bg-sky-600 px-2 py-1 text-xs font-medium text-white">
+                       Participar
+                     </button>
+                   )}
+                 </div>
+               </div>
+             );
+           })}
+         </div>
+       </section>
+     )}
 
      <section className="rounded-xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
        <h2 className="mb-1 font-semibold">Histórico</h2>
