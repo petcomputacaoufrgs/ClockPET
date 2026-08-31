@@ -36,8 +36,11 @@ export default function ProjectsPage() {
     reload();
   }
 
-  async function deleteProject(project: Project) {
-    await api(`/projects/${project.id}`, { method: "DELETE" });
+  async function setProjectActive(project: Project, active: boolean) {
+    await api(`/projects/${project.id}`, {
+      method: "PUT",
+      body: JSON.stringify({ name: project.name, description: project.description ?? "", color: project.color, active })
+    });
     reload();
   }
 
@@ -83,9 +86,13 @@ export default function ProjectsPage() {
                       <h2 className="font-semibold">{p.name}</h2>
                     </div>
                     {me?.role === "Admin" && (
-                      <div className="flex gap-2">
+                      <div className="flex flex-wrap gap-2">
                         <button type="button" onClick={() => { setEditingId(p.id); setEditingName(p.name); setEditingDescription(p.description ?? ""); setEditingColor(p.color); }} className="rounded bg-slate-100 px-2 py-1 text-xs text-slate-700">Editar</button>
-                        <button type="button" onClick={() => deleteProject(p)} className="rounded bg-red-100 px-2 py-1 text-xs text-red-700">Deletar</button>
+                        {p.active ? (
+                          <button type="button" onClick={() => setProjectActive(p, false)} className="rounded bg-red-100 px-2 py-1 text-xs text-red-700">Desativar</button>
+                        ) : (
+                          <button type="button" onClick={() => setProjectActive(p, true)} className="rounded bg-emerald-100 px-2 py-1 text-xs text-emerald-700">Reativar</button>
+                        )}
                       </div>
                     )}
                   </div>
