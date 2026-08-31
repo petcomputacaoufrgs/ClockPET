@@ -120,6 +120,7 @@ export default function EntriesPage() {
          <table className="w-full text-left text-sm">
            <thead className="border-b text-slate-500">
              <tr>
+               <th className="p-2">Usuário</th>
                <th className="p-2">Data</th>
                <th className="p-2">Projeto</th>
                <th className="p-2">Descrição</th>
@@ -129,6 +130,7 @@ export default function EntriesPage() {
            <tbody>
              {entries.map(e => (
                <tr key={e.id} className="border-b">
+                 <td className="p-2">{e.username || "—"}</td>
                  <td className="p-2">{new Date(e.startTime).toLocaleDateString("pt-BR")}</td>
                  <td className="p-2">
                    <span className="inline-flex items-center gap-2">

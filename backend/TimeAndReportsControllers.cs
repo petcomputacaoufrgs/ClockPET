@@ -51,7 +51,7 @@ public sealed class ReportsController(AppDbContext db) : ControllerBase
         var offset = TimeSpan.FromMinutes(timezoneOffsetMinutes ?? 0);
         var now = DateTimeOffset.UtcNow.ToOffset(offset);
         var todayStart = new DateTimeOffset(now.Year, now.Month, now.Day, 0, 0, 0, offset);
-        var weekStart = todayStart.AddDays(-((int)now.DayOfWeek + 6) % 7);
+        var weekStart = new DateTimeOffset(now.Year, now.Month, now.Day, 0, 0, 0, offset).AddDays(-(int)now.DayOfWeek);
         var monthStart = new DateTimeOffset(now.Year, now.Month, 1, 0, 0, 0, offset);
 
         var todayUtc = todayStart.UtcDateTime;
@@ -63,5 +63,24 @@ public sealed class ReportsController(AppDbContext db) : ControllerBase
         return new { todayHours = Hours(rows.Where(x => x.StartTime >= todayUtc)), weekHours = Hours(rows.Where(x => x.StartTime >= weekUtc)), monthHours = Hours(rows.Where(x => x.StartTime >= monthUtc)), projects = rows.GroupBy(x => new { x.ProjectId, x.Project.Name, x.Project.Color }).Select(g => new { projectId = g.Key.ProjectId, projectName = g.Key.Name, projectColor = g.Key.Color, hours = Hours(g) }) };
     }
     [HttpGet("projects")] public async Task<object> Projects(DateTimeOffset? from, DateTimeOffset? to, int? projectId, string? userId) { var rows = await Completed(from, to, projectId, userId).ToListAsync(); return rows.GroupBy(x => new { x.ProjectId, x.Project.Name, x.Project.Color }).Select(g => new { projectId = g.Key.ProjectId, projectName = g.Key.Name, projectColor = g.Key.Color, hours = g.Sum(x => (x.EndTime!.Value - x.StartTime).TotalHours) }); }
-    [Authorize(Roles = "Admin"), HttpGet("users")] public async Task<object> Users(DateTimeOffset? from, DateTimeOffset? to, int? projectId, string? userId) { var rows = await Completed(from, to, projectId, userId).ToListAsync(); return rows.GroupBy(x => new { x.UserId, x.User.UserName }).Select(g => new { userId = g.Key.UserId, username = g.Key.UserName, hours = g.Sum(x => (x.EndTime!.Value - x.StartTime).TotalHours) }); }
+    [Authorize(Roles = "Admin"), HttpGet("users")] public async Task<object> Users(DateTimeOffset? from, DateTimeOffset? to, int? projectId, string? userId) {
+        var rows = await Completed(from, to, projectId, userId).ToListAsync();
+        var now = DateTimeOffset.UtcNow;
+        var weekStart = new DateTimeOffset(now.Year, now.Month, now.Day, 0, 0, 0, TimeSpan.Zero).AddDays(-(int)now.DayOfWeek);
+        var semesterStart = now.Month <= 6 ? new DateTimeOffset(now.Year, 1, 1, 0, 0, 0, TimeSpan.Zero) : new DateTimeOffset(now.Year, 7, 1, 0, 0, 0, TimeSpan.Zero);
+        var yearStart = new DateTimeOffset(now.Year, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        static double TotalHours(IEnumerable<TimeEntry> entries) => entries.Sum(x => (x.EndTime!.Value - x.StartTime).TotalHours);
+
+        return rows
+            .GroupBy(x => new { x.UserId, x.User.UserName })
+            .Select(g => new {
+                userId = g.Key.UserId,
+                username = g.Key.UserName,
+                hours = TotalHours(g),
+                weekHours = TotalHours(g.Where(x => x.StartTime >= weekStart)),
+                semesterHours = TotalHours(g.Where(x => x.StartTime >= semesterStart)),
+                yearHours = TotalHours(g.Where(x => x.StartTime >= yearStart))
+            })
+            .OrderByDescending(x => x.hours);
+    }
 }
