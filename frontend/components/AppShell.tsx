@@ -57,7 +57,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   async function logout() { await api("/auth/logout", { method: "POST" }); router.replace("/login"); }
   if (!user) return <main className="grid min-h-screen place-items-center text-slate-500">Carregando…</main>;
   const links = [["/dashboard", "Dashboard"], ["/time-entries", "Horas"], ["/projects", "Projetos"], ["/reports", "Relatórios"]];
-  if (user.role === "Admin") links.push(["/admin/users", "Usuários"], ["/admin/time-entries", "Administração"]);
+  if (user.role === "Admin") links.push(["/admin/users", "Usuários"]);
   const userHasActiveTimer = activeTimers.some(timer => timer.userId === user.id);
   const activeGroups = Array.from(activeTimers.reduce((acc, timer) => {
     const key = `${timer.projectId}:${(timer.description || "").trim().toLowerCase()}`;

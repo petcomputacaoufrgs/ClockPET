@@ -15,6 +15,7 @@ export default function EntriesPage() {
  const [startTime, setStartTime] = useState("09:00");
  const [endTime, setEndTime] = useState("10:00");
  const [message, setMessage] = useState("");
+ const [deletingId, setDeletingId] = useState<number | null>(null);
 
  const refresh = () => {
    api<Project[]>("/projects").then(setProjects);
@@ -42,6 +43,21 @@ export default function EntriesPage() {
      refresh();
    } catch (e) {
      setMessage(e instanceof Error ? e.message : "Erro ao participar da atividade.");
+   }
+ }
+
+ async function deleteActivity(entry: Entry) {
+   if (!window.confirm(`Deletar a atividade "${entry.description}"?`)) return;
+
+   try {
+     setDeletingId(entry.id);
+     await api(`/time-entries/${entry.id}`, { method: "DELETE" });
+     setMessage("Atividade deletada.");
+     refresh();
+   } catch (e) {
+     setMessage(e instanceof Error ? e.message : "Erro ao deletar a atividade.");
+   } finally {
+     setDeletingId(null);
    }
  }
 
@@ -191,6 +207,7 @@ export default function EntriesPage() {
                <th className="p-2">Projeto</th>
                <th className="p-2">Descrição</th>
                <th className="p-2">Duração</th>
+               {user?.role === "Admin" && <th className="p-2">Ações</th>}
              </tr>
            </thead>
            <tbody>
@@ -206,6 +223,18 @@ export default function EntriesPage() {
                  </td>
                  <td className="p-2">{e.description}</td>
                  <td className="p-2">{e.endTime ? formatDurationMs(new Date(e.endTime).getTime() - new Date(e.startTime).getTime()) : "Em curso"}</td>
+                 {user?.role === "Admin" && (
+                   <td className="p-2">
+                     <button
+                       type="button"
+                       onClick={() => deleteActivity(e)}
+                       disabled={deletingId === e.id}
+                       className="rounded bg-red-600 px-2 py-1 text-xs font-medium text-white disabled:cursor-not-allowed disabled:bg-slate-300"
+                     >
+                       {deletingId === e.id ? "Deletando..." : "Deletar"}
+                     </button>
+                   </td>
+                 )}
                </tr>
              ))}
            </tbody>
