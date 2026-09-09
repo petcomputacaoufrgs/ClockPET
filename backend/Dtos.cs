@@ -13,4 +13,4 @@ public record TimerStopRequest([Range(1, int.MaxValue)] int Id);
 
 public record UserDto(string Id, string Username, string Role, bool Active, DateTimeOffset CreatedAt);
 public record ProjectDto(int Id, string Name, string? Description, string Color, bool Active, DateTimeOffset CreatedAt);
-public record TimeEntryDto(int Id, string UserId, string Username, int ProjectId, string ProjectName, DateTimeOffset StartTime, DateTimeOffset? EndTime, string Description, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, string ProjectColor);
+public record TimeEntryDto(int Id, Guid? ActivityId, string UserId, string Username, int ProjectId, string ProjectName, DateTimeOffset StartTime, DateTimeOffset? EndTime, string Description, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, string ProjectColor);

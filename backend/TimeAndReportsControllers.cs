@@ -72,7 +72,7 @@ public sealed class ReportsController(AppDbContext db, ExcelHoursReportService e
         var monthUtc = monthStart.UtcDateTime;
 
         var q = Completed(null, null, null, null); var rows = await q.ToListAsync();
-        double Hours(IEnumerable<TimeEntry> e) => e.Sum(x => (x.EndTime!.Value - x.StartTime).TotalHours);
+        double Hours(IEnumerable<TimeEntry> e) => TimeEntryCalculations.TotalActivityHours(e);
         return new { todayHours = Hours(rows.Where(x => x.StartTime >= todayUtc)), weekHours = Hours(rows.Where(x => x.StartTime >= weekUtc)), monthHours = Hours(rows.Where(x => x.StartTime >= monthUtc)), projects = rows.GroupBy(x => new { x.ProjectId, x.Project.Name, x.Project.Color }).Select(g => new { projectId = g.Key.ProjectId, projectName = g.Key.Name, projectColor = g.Key.Color, hours = Hours(g) }) };
     }
     [HttpGet("projects")] public async Task<object> Projects(DateTimeOffset? from, DateTimeOffset? to, int? projectId, string? userId) {
@@ -81,7 +81,7 @@ public sealed class ReportsController(AppDbContext db, ExcelHoursReportService e
         var weekStart = new DateTimeOffset(now.Year, now.Month, now.Day, 0, 0, 0, TimeSpan.Zero).AddDays(-(int)now.DayOfWeek);
         var semesterStart = now.Month <= 6 ? new DateTimeOffset(now.Year, 1, 1, 0, 0, 0, TimeSpan.Zero) : new DateTimeOffset(now.Year, 7, 1, 0, 0, 0, TimeSpan.Zero);
         var yearStart = new DateTimeOffset(now.Year, 1, 1, 0, 0, 0, TimeSpan.Zero);
-        static double TotalHours(IEnumerable<TimeEntry> entries) => entries.Sum(x => (x.EndTime!.Value - x.StartTime).TotalHours);
+        static double TotalHours(IEnumerable<TimeEntry> entries) => TimeEntryCalculations.TotalActivityHours(entries);
 
         return rows
             .GroupBy(x => new { x.ProjectId, x.Project.Name, x.Project.Color })

@@ -23,6 +23,7 @@ public sealed class Project
 public sealed class TimeEntry
 {
     public int Id { get; set; }
+    public Guid? ActivityId { get; set; }
     public required string UserId { get; set; }
     public ApplicationUser User { get; set; } = null!;
     public int ProjectId { get; set; }
@@ -33,4 +34,3 @@ public sealed class TimeEntry
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
 }
-

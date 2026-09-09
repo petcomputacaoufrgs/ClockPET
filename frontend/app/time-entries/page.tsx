@@ -26,7 +26,7 @@ export default function EntriesPage() {
  };
 
  const activeGroups = Array.from(activeActivities.reduce((acc, activity) => {
-   const key = `${activity.projectId}:${(activity.description || "").trim().toLowerCase()}`;
+   const key = activity.activityId ?? `legacy:${activity.projectId}:${(activity.description || "").trim().toLowerCase()}`;
    const group = acc.get(key) ?? { projectId: activity.projectId, projectName: activity.projectName, projectColor: activity.projectColor || "#4F46E5", description: activity.description, startedAt: activity.startTime, members: [] as Entry[] };
    group.members.push(activity);
    group.startedAt = group.startedAt < activity.startTime ? group.startedAt : activity.startTime;

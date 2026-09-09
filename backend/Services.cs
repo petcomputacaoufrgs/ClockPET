@@ -103,7 +103,7 @@ public sealed class ExcelHoursReportService
         var projectTotals = rows
             .Where(x => x.EndTime is not null)
             .GroupBy(x => x.Project.Name)
-            .Select(g => new { Project = g.Key, TotalHours = g.Sum(x => (x.EndTime!.Value - x.StartTime).TotalHours) })
+            .Select(g => new { Project = g.Key, TotalHours = TimeEntryCalculations.TotalActivityHours(g) })
             .OrderByDescending(x => x.TotalHours)
             .ToList();
 
@@ -132,7 +132,7 @@ public sealed class TimeEntryService(AppDbContext db)
     {
         ValidateDuration(request.StartTime, request.EndTime);
         await EnsureProjectActive(request.ProjectId);
-        var entry = new TimeEntry { UserId = userId, ProjectId = request.ProjectId, StartTime = request.StartTime.ToUniversalTime(), EndTime = request.EndTime.ToUniversalTime(), Description = request.Description.Trim() };
+        var entry = new TimeEntry { ActivityId = Guid.NewGuid(), UserId = userId, ProjectId = request.ProjectId, StartTime = request.StartTime.ToUniversalTime(), EndTime = request.EndTime.ToUniversalTime(), Description = request.Description.Trim() };
         db.TimeEntries.Add(entry);
         await db.SaveChangesAsync();
         return entry;
@@ -142,7 +142,7 @@ public sealed class TimeEntryService(AppDbContext db)
     {
         if (await db.TimeEntries.AnyAsync(x => x.UserId == userId && x.EndTime == null)) throw new ValidationException("Já existe um timer ativo para este usuário.");
         await EnsureProjectActive(request.ProjectId);
-        var entry = new TimeEntry { UserId = userId, ProjectId = request.ProjectId, StartTime = DateTimeOffset.UtcNow, Description = request.Description.Trim() };
+        var entry = new TimeEntry { ActivityId = Guid.NewGuid(), UserId = userId, ProjectId = request.ProjectId, StartTime = DateTimeOffset.UtcNow, Description = request.Description.Trim() };
         db.TimeEntries.Add(entry);
         await db.SaveChangesAsync();
         return entry;
@@ -169,8 +169,9 @@ public sealed class TimeEntryService(AppDbContext db)
         }
 
         await EnsureProjectActive(activeEntry.ProjectId);
+        activeEntry.ActivityId ??= Guid.NewGuid();
         var description = string.IsNullOrWhiteSpace(request.Description) ? activeEntry.Description : request.Description.Trim();
-        var entry = new TimeEntry { UserId = userId, ProjectId = activeEntry.ProjectId, StartTime = DateTimeOffset.UtcNow, Description = description };
+        var entry = new TimeEntry { ActivityId = activeEntry.ActivityId, UserId = userId, ProjectId = activeEntry.ProjectId, StartTime = DateTimeOffset.UtcNow, Description = description };
         db.TimeEntries.Add(entry);
         await db.SaveChangesAsync();
         return entry;
@@ -215,5 +216,20 @@ public static class MappingExtensions
 {
     public static UserDto ToDto(this ApplicationUser user, string role) => new(user.Id, user.UserName!, role, user.Active, user.CreatedAt);
     public static ProjectDto ToDto(this Project project) => new(project.Id, project.Name, project.Description, project.Color, project.Active, project.CreatedAt);
-    public static TimeEntryDto ToDto(this TimeEntry entry) => new(entry.Id, entry.UserId, entry.User.UserName!, entry.ProjectId, entry.Project.Name, entry.StartTime, entry.EndTime, entry.Description, entry.CreatedAt, entry.UpdatedAt, entry.Project.Color);
+    public static TimeEntryDto ToDto(this TimeEntry entry) => new(entry.Id, entry.ActivityId, entry.UserId, entry.User.UserName!, entry.ProjectId, entry.Project.Name, entry.StartTime, entry.EndTime, entry.Description, entry.CreatedAt, entry.UpdatedAt, entry.Project.Color);
+}
+
+public static class TimeEntryCalculations
+{
+    public static double TotalActivityHours(IEnumerable<TimeEntry> entries)
+    {
+        return entries
+            .GroupBy(x => x.ActivityId?.ToString() ?? $"entry:{x.Id}")
+            .Sum(group =>
+            {
+                var start = group.Min(x => x.StartTime);
+                var end = group.Max(x => x.EndTime ?? x.StartTime);
+                return (end - start).TotalHours;
+            });
+    }
 }
