@@ -16,6 +16,9 @@ export default function EntriesPage() {
  const [endTime, setEndTime] = useState("10:00");
  const [message, setMessage] = useState("");
  const [deletingId, setDeletingId] = useState<number | null>(null);
+ const [selectedActivityKeys, setSelectedActivityKeys] = useState<string[]>([]);
+ const [isGrouping, setIsGrouping] = useState(false);
+ const [groupDuration, setGroupDuration] = useState("01:00");
 
  const refresh = () => {
    api<Project[]>("/projects").then(setProjects);
@@ -33,6 +36,14 @@ export default function EntriesPage() {
    acc.set(key, group);
    return acc;
  }, new Map<string, { projectId: number; projectName: string; projectColor: string; description: string; startedAt: string; members: Entry[] }>()).values());
+ const historyGroups = Array.from(entries.filter(entry => entry.endTime).reduce((acc, entry) => {
+   const key = entry.activityId ?? `entry:${entry.id}`;
+   const group = acc.get(key) ?? { key, projectId: entry.projectId, projectName: entry.projectName, projectColor: entry.projectColor || "#4F46E5", description: entry.description, entries: [] as Entry[] };
+   group.entries.push(entry);
+   acc.set(key, group);
+   return acc;
+ }, new Map<string, { key: string; projectId: number; projectName: string; projectColor: string; description: string; entries: Entry[] }>()).values());
+ const selectedGroups = historyGroups.filter(group => selectedActivityKeys.includes(group.key));
 
  useEffect(refresh, []);
 
@@ -58,6 +69,34 @@ export default function EntriesPage() {
      setMessage(e instanceof Error ? e.message : "Erro ao deletar a atividade.");
    } finally {
      setDeletingId(null);
+   }
+
+ }
+
+ function toggleActivity(key: string) {
+   setSelectedActivityKeys(current => current.includes(key) ? current.filter(value => value !== key) : [...current, key]);
+ }
+
+ async function groupActivities(e: React.FormEvent) {
+   e.preventDefault();
+   try {
+     if (selectedGroups.length < 2) throw new Error("Selecione pelo menos duas atividades.");
+     if (new Set(selectedGroups.map(group => group.projectId)).size !== 1) throw new Error("As atividades devem pertencer ao mesmo projeto.");
+     const [hours, minutes] = groupDuration.split(":").map(Number);
+     if (!Number.isInteger(hours) || !Number.isInteger(minutes) || hours < 0 || minutes < 0 || minutes > 59 || (hours === 0 && minutes === 0)) throw new Error("Informe uma duração válida.");
+     await api("/time-entries/group", {
+       method: "POST",
+       body: JSON.stringify({
+         timeEntryIds: selectedGroups.flatMap(group => group.entries.map(entry => entry.id)),
+         totalDurationMinutes: hours * 60 + minutes
+       })
+     });
+     setMessage("Atividades juntadas com sucesso.");
+     setSelectedActivityKeys([]);
+     setIsGrouping(false);
+     refresh();
+   } catch (error) {
+     setMessage(error instanceof Error ? error.message : "Erro ao juntar atividades.");
    }
  }
 
@@ -196,8 +235,53 @@ export default function EntriesPage() {
      )}
 
      <section className="rounded-xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
-       <h2 className="mb-1 font-semibold">Histórico</h2>
+       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+         <div>
+           <h2 className="font-semibold">Histórico</h2>
+         </div>
+         {user?.role === "Admin" && (
+           <button type="button" onClick={() => setIsGrouping(value => !value)} className="bg-indigo-600 text-white">
+             {isGrouping ? "Cancelar" : "Juntar atividades"}
+           </button>
+         )}
+       </div>
        <p className="mb-4 text-sm text-slate-500">Últimas 100 atividades</p>
+       {user?.role === "Admin" && isGrouping && (
+         <div className="mb-5 rounded-lg border border-indigo-100 bg-indigo-50 p-4">
+           <p className="mb-3 text-sm text-indigo-900">Selecione atividades encerradas do mesmo projeto.</p>
+           <div className="grid gap-2 md:grid-cols-2">
+             {historyGroups.map(group => (
+               <label key={group.key} className="flex cursor-pointer items-start gap-3 rounded-lg bg-white p-3 ring-1 ring-indigo-100">
+                 <input type="checkbox" checked={selectedActivityKeys.includes(group.key)} onChange={() => toggleActivity(group.key)} className="mt-1" />
+                 <span className="min-w-0 text-sm">
+                   <span className="flex items-center gap-2 font-medium text-slate-700"><span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: group.projectColor }} />{group.projectName}</span>
+                   <span className="mt-1 block truncate text-slate-600">{group.description}</span>
+                   <span className="mt-1 block text-xs text-slate-500">{group.entries.length} registro{group.entries.length > 1 ? "s" : ""} · {group.entries.map(entry => entry.username || "Usuário").join(", ")}</span>
+                 </span>
+               </label>
+             ))}
+           </div>
+           {selectedGroups.length >= 2 && (
+             <form onSubmit={groupActivities} className="mt-4 flex flex-col gap-3 border-t border-indigo-200 pt-4 sm:flex-row sm:items-end">
+               <label className="flex flex-col gap-1 text-sm text-slate-700">
+                 <span>Hora total da atividade</span>
+                 <input
+                   type="text"
+                   inputMode="numeric"
+                   placeholder="hh:mm"
+                   maxLength={6}
+                   pattern="([0-9]{1,2}):([0-5][0-9])"
+                   value={groupDuration}
+                   onChange={event => setGroupDuration(event.target.value)}
+                   required
+                 />
+                 <span className="text-xs text-slate-500">Informe uma duração, por exemplo 02:30.</span>
+               </label>
+               <button type="submit" className="bg-indigo-700 text-white">Confirmar junção</button>
+             </form>
+           )}
+         </div>
+       )}
        <div className="overflow-x-auto">
          <table className="w-full text-left text-sm">
            <thead className="border-b text-slate-500">

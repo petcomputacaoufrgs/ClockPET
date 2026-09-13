@@ -199,6 +199,41 @@ public sealed class TimeEntryService(AppDbContext db)
         await db.SaveChangesAsync();
     }
 
+    public async Task GroupActivitiesAsync(GroupActivitiesRequest request)
+    {
+        var selectedIds = request.TimeEntryIds.Distinct().ToList();
+        if (selectedIds.Count < 2) throw new ValidationException("Selecione pelo menos duas atividades.");
+
+        var selectedEntries = await db.TimeEntries
+            .Where(x => selectedIds.Contains(x.Id))
+            .ToListAsync();
+        if (selectedEntries.Count != selectedIds.Count) throw new KeyNotFoundException("Uma ou mais atividades não foram encontradas.");
+        if (selectedEntries.Any(x => x.EndTime is null)) throw new ValidationException("Somente atividades encerradas podem ser juntadas.");
+
+        var activityIds = selectedEntries
+            .Where(x => x.ActivityId.HasValue)
+            .Select(x => x.ActivityId!.Value)
+            .Distinct()
+            .ToList();
+        var legacyIds = selectedEntries.Where(x => !x.ActivityId.HasValue).Select(x => x.Id).ToList();
+        var entriesToGroup = await db.TimeEntries
+            .Where(x => (x.ActivityId.HasValue && activityIds.Contains(x.ActivityId.Value)) || legacyIds.Contains(x.Id))
+            .ToListAsync();
+
+        if (entriesToGroup.Any(x => x.EndTime is null)) throw new ValidationException("Somente atividades encerradas podem ser juntadas.");
+        if (entriesToGroup.Select(x => x.ProjectId).Distinct().Count() != 1) throw new ValidationException("As atividades devem pertencer ao mesmo projeto.");
+
+        var groupId = Guid.NewGuid();
+        foreach (var entry in entriesToGroup)
+        {
+            entry.ActivityId = groupId;
+            entry.ActivityDurationMinutes = request.TotalDurationMinutes;
+            entry.UpdatedAt = DateTimeOffset.UtcNow;
+        }
+
+        await db.SaveChangesAsync();
+    }
+
     private static void ValidateDuration(DateTimeOffset startTime, DateTimeOffset endTime)
     {
         if (endTime <= startTime) throw new ValidationException("A hora final deve ser posterior à inicial.");
@@ -216,7 +251,7 @@ public static class MappingExtensions
 {
     public static UserDto ToDto(this ApplicationUser user, string role) => new(user.Id, user.UserName!, role, user.Active, user.CreatedAt);
     public static ProjectDto ToDto(this Project project) => new(project.Id, project.Name, project.Description, project.Color, project.Active, project.CreatedAt);
-    public static TimeEntryDto ToDto(this TimeEntry entry) => new(entry.Id, entry.ActivityId, entry.UserId, entry.User.UserName!, entry.ProjectId, entry.Project.Name, entry.StartTime, entry.EndTime, entry.Description, entry.CreatedAt, entry.UpdatedAt, entry.Project.Color);
+    public static TimeEntryDto ToDto(this TimeEntry entry) => new(entry.Id, entry.ActivityId, entry.ActivityDurationMinutes, entry.UserId, entry.User.UserName!, entry.ProjectId, entry.Project.Name, entry.StartTime, entry.EndTime, entry.Description, entry.CreatedAt, entry.UpdatedAt, entry.Project.Color);
 }
 
 public static class TimeEntryCalculations
@@ -227,6 +262,8 @@ public static class TimeEntryCalculations
             .GroupBy(x => x.ActivityId?.ToString() ?? $"entry:{x.Id}")
             .Sum(group =>
             {
+                var groupedDuration = group.Select(x => x.ActivityDurationMinutes).FirstOrDefault(x => x.HasValue);
+                if (groupedDuration.HasValue) return TimeSpan.FromMinutes(groupedDuration.Value).TotalHours;
                 var start = group.Min(x => x.StartTime);
                 var end = group.Max(x => x.EndTime ?? x.StartTime);
                 return (end - start).TotalHours;

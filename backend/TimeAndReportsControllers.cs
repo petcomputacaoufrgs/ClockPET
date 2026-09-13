@@ -23,6 +23,7 @@ public sealed class TimeEntriesController(AppDbContext db, TimeEntryService serv
     }
     [HttpGet("{id}")] public async Task<ActionResult<TimeEntryDto>> Get(int id) { var e = await Query().SingleOrDefaultAsync(x => x.Id == id); return e is null ? NotFound() : Ok(e.ToDto()); }
     [HttpPost] public async Task<ActionResult<TimeEntryDto>> Create(TimeEntryRequest r) { var e = await service.CreateManualAsync(UserId, r); await db.Entry(e).Reference(x => x.User).LoadAsync(); await db.Entry(e).Reference(x => x.Project).LoadAsync(); return CreatedAtAction(nameof(Get), new { id = e.Id }, e.ToDto()); }
+    [Authorize(Roles = "Admin"), HttpPost("group")] public async Task<IActionResult> Group(GroupActivitiesRequest request) { await service.GroupActivitiesAsync(request); return NoContent(); }
     [Authorize(Roles = "Admin"), HttpPut("{id}")] public async Task<IActionResult> Update(int id, TimeEntryRequest r) { var e = await db.TimeEntries.FindAsync(id); if (e is null) return NotFound(); await service.UpdateAsync(e, r); return NoContent(); }
     [Authorize(Roles = "Admin"), HttpDelete("{id}")] public async Task<IActionResult> Delete(int id) { var e = await db.TimeEntries.FindAsync(id); if (e is null) return NotFound(); db.TimeEntries.Remove(e); await db.SaveChangesAsync(); return NoContent(); }
 }

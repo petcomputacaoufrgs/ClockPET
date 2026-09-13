@@ -22,10 +22,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
         builder.Entity<TimeEntry>(e =>
         {
             e.Property(x => x.Description).HasMaxLength(1000).IsRequired();
+            e.Property(x => x.ActivityDurationMinutes);
             e.HasIndex(x => new { x.UserId, x.EndTime });
             e.HasOne(x => x.User).WithMany(x => x.TimeEntries).HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.Project).WithMany(x => x.TimeEntries).HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Restrict);
         });
     }
 }
-

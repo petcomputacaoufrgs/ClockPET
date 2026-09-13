@@ -1,6 +1,6 @@
 export type User = { id: string; username: string; role: "Admin" | "User"; active: boolean };
 export type Project = { id: number; name: string; description?: string; color: string; active: boolean };
-export type Entry = { id: number; activityId?: string; userId?: string; username?: string; projectId: number; projectName: string; projectColor: string; startTime: string; endTime?: string; description: string; };
+export type Entry = { id: number; activityId?: string; activityDurationMinutes?: number; userId?: string; username?: string; projectId: number; projectName: string; projectColor: string; startTime: string; endTime?: string; description: string; };
 
 export function formatHoursMinutes(value?: number): string {
   const totalMinutes = Math.max(0, Math.round((value ?? 0) * 60));

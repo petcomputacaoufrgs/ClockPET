@@ -138,6 +138,9 @@ namespace ClockPet.Api.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<int?>("ActivityDurationMinutes")
+                        .HasColumnType("integer");
+
                     b.Property<Guid?>("ActivityId")
                         .HasColumnType("uuid");
 

@@ -24,6 +24,7 @@ public sealed class TimeEntry
 {
     public int Id { get; set; }
     public Guid? ActivityId { get; set; }
+    public int? ActivityDurationMinutes { get; set; }
     public required string UserId { get; set; }
     public ApplicationUser User { get; set; } = null!;
     public int ProjectId { get; set; }
