@@ -26,6 +26,17 @@ public sealed class TimeEntriesController(AppDbContext db, TimeEntryService serv
     [Authorize(Roles = "Admin"), HttpPost("group")] public async Task<IActionResult> Group(GroupActivitiesRequest request) { await service.GroupActivitiesAsync(request); return NoContent(); }
     [Authorize(Roles = "Admin"), HttpPut("{id}")] public async Task<IActionResult> Update(int id, TimeEntryRequest r) { var e = await db.TimeEntries.FindAsync(id); if (e is null) return NotFound(); await service.UpdateAsync(e, r); return NoContent(); }
     [Authorize(Roles = "Admin"), HttpDelete("{id}")] public async Task<IActionResult> Delete(int id) { var e = await db.TimeEntries.FindAsync(id); if (e is null) return NotFound(); db.TimeEntries.Remove(e); await db.SaveChangesAsync(); return NoContent(); }
+    [Authorize(Roles = "Admin"), HttpDelete("group/{activityId:guid}")]
+    public async Task<IActionResult> DeleteGroup(Guid activityId)
+    {
+        var entries = await db.TimeEntries
+            .Where(x => x.ActivityId == activityId && x.ActivityDurationMinutes != null)
+            .ToListAsync();
+        if (entries.Count == 0) return NotFound();
+        db.TimeEntries.RemoveRange(entries);
+        await db.SaveChangesAsync();
+        return NoContent();
+    }
 }
 
 [ApiController, Authorize, Route("api/timer")]
@@ -68,17 +79,22 @@ public sealed class ReportsController(AppDbContext db, ExcelHoursReportService e
         var rows = await Completed(null, null, null, null)
             .OrderByDescending(x => x.StartTime)
             .ToListAsync();
-        var records = rows
+        var analyticsRows = rows
             .Where(x => !string.Equals(x.User.UserName?.Trim(), "admin", StringComparison.OrdinalIgnoreCase))
-            .Select(x => new
+            .ToList();
+        var records = analyticsRows.Select(x => new
             {
                 user = x.User.UserName ?? "Usuário",
                 project = x.Project.Name,
                 date = x.StartTime.LocalDateTime.ToString("yyyy-MM-dd"),
                 hours = (x.EndTime!.Value - x.StartTime).TotalHours,
-                note = x.Description
+                note = x.Description,
+                activityId = x.ActivityId?.ToString() ?? $"entry:{x.Id}",
+                activityDurationMinutes = x.ActivityDurationMinutes,
+                startedAt = x.StartTime,
+                endedAt = x.EndTime.Value
             });
-        var projectTotals = rows
+        var projectTotals = analyticsRows
             .GroupBy(x => x.Project.Name)
             .ToDictionary(group => group.Key, group => TimeEntryCalculations.TotalActivityHours(group));
 
@@ -86,7 +102,7 @@ public sealed class ReportsController(AppDbContext db, ExcelHoursReportService e
         {
             records,
             projectTotals,
-            hasActivityMetadata = false,
+            hasActivityMetadata = true,
             source = "Registros atuais do ClockPET, os mesmos usados em Gerar planilha de horas"
         });
     }

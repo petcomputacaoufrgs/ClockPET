@@ -203,12 +203,15 @@ public sealed class TimeEntryService(AppDbContext db)
     {
         var selectedIds = request.TimeEntryIds.Distinct().ToList();
         if (selectedIds.Count < 2) throw new ValidationException("Selecione pelo menos duas atividades.");
+        if (string.IsNullOrWhiteSpace(request.Description)) throw new ValidationException("Informe uma descrição para a atividade juntada.");
 
         var selectedEntries = await db.TimeEntries
             .Where(x => selectedIds.Contains(x.Id))
             .ToListAsync();
         if (selectedEntries.Count != selectedIds.Count) throw new KeyNotFoundException("Uma ou mais atividades não foram encontradas.");
         if (selectedEntries.Any(x => x.EndTime is null)) throw new ValidationException("Somente atividades encerradas podem ser juntadas.");
+        if (selectedEntries.Any(x => x.ActivityDurationMinutes.HasValue)) throw new ValidationException("Atividades já juntadas não podem ser selecionadas novamente.");
+        if (selectedEntries.Select(x => x.ProjectId).Distinct().Count() != 1) throw new ValidationException("As atividades devem pertencer ao mesmo projeto.");
 
         var activityIds = selectedEntries
             .Where(x => x.ActivityId.HasValue)
@@ -221,13 +224,16 @@ public sealed class TimeEntryService(AppDbContext db)
             .ToListAsync();
 
         if (entriesToGroup.Any(x => x.EndTime is null)) throw new ValidationException("Somente atividades encerradas podem ser juntadas.");
+        if (entriesToGroup.Any(x => x.ActivityDurationMinutes.HasValue)) throw new ValidationException("Atividades já juntadas não podem ser selecionadas novamente.");
         if (entriesToGroup.Select(x => x.ProjectId).Distinct().Count() != 1) throw new ValidationException("As atividades devem pertencer ao mesmo projeto.");
 
         var groupId = Guid.NewGuid();
+        var description = request.Description.Trim();
         foreach (var entry in entriesToGroup)
         {
             entry.ActivityId = groupId;
             entry.ActivityDurationMinutes = request.TotalDurationMinutes;
+            entry.Description = description;
             entry.UpdatedAt = DateTimeOffset.UtcNow;
         }
 
