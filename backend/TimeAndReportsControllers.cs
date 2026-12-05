@@ -60,6 +60,36 @@ public sealed class ReportsController(AppDbContext db, ExcelHoursReportService e
 
         return File(workbookBytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fileName);
     }
+    [Authorize(Roles = "Admin"), HttpGet("analytics")]
+    public async Task<IActionResult> Analytics()
+    {
+        // Use the same current database records as the on-demand Excel export,
+        // rather than whichever previously downloaded workbook happens to exist.
+        var rows = await Completed(null, null, null, null)
+            .OrderByDescending(x => x.StartTime)
+            .ToListAsync();
+        var records = rows
+            .Where(x => !string.Equals(x.User.UserName?.Trim(), "admin", StringComparison.OrdinalIgnoreCase))
+            .Select(x => new
+            {
+                user = x.User.UserName ?? "Usuário",
+                project = x.Project.Name,
+                date = x.StartTime.LocalDateTime.ToString("yyyy-MM-dd"),
+                hours = (x.EndTime!.Value - x.StartTime).TotalHours,
+                note = x.Description
+            });
+        var projectTotals = rows
+            .GroupBy(x => x.Project.Name)
+            .ToDictionary(group => group.Key, group => TimeEntryCalculations.TotalActivityHours(group));
+
+        return Ok(new
+        {
+            records,
+            projectTotals,
+            hasActivityMetadata = false,
+            source = "Registros atuais do ClockPET, os mesmos usados em Gerar planilha de horas"
+        });
+    }
     [HttpGet("dashboard")]
     public async Task<object> Dashboard(int? timezoneOffsetMinutes = null) {
         var offset = TimeSpan.FromMinutes(timezoneOffsetMinutes ?? 0);
