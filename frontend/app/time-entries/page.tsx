@@ -19,6 +19,7 @@ export default function EntriesPage() {
  const [selectedActivityKeys, setSelectedActivityKeys] = useState<string[]>([]);
  const [isGrouping, setIsGrouping] = useState(false);
  const [groupDuration, setGroupDuration] = useState("01:00");
+ const [groupDescription, setGroupDescription] = useState("");
 
  const refresh = () => {
    api<Project[]>("/projects").then(setProjects);
@@ -38,12 +39,24 @@ export default function EntriesPage() {
  }, new Map<string, { projectId: number; projectName: string; projectColor: string; description: string; startedAt: string; members: Entry[] }>()).values());
  const historyGroups = Array.from(entries.filter(entry => entry.endTime).reduce((acc, entry) => {
    const key = entry.activityId ?? `entry:${entry.id}`;
-   const group = acc.get(key) ?? { key, projectId: entry.projectId, projectName: entry.projectName, projectColor: entry.projectColor || "#4F46E5", description: entry.description, entries: [] as Entry[] };
+   const group = acc.get(key) ?? { key, projectId: entry.projectId, projectName: entry.projectName, projectColor: entry.projectColor || "#4F46E5", description: entry.description, latestStartTime: entry.startTime, joined: false, entries: [] as Entry[] };
    group.entries.push(entry);
+   if (Date.parse(entry.startTime) > Date.parse(group.latestStartTime)) group.latestStartTime = entry.startTime;
+   group.joined ||= entry.activityDurationMinutes != null;
    acc.set(key, group);
    return acc;
- }, new Map<string, { key: string; projectId: number; projectName: string; projectColor: string; description: string; entries: Entry[] }>()).values());
+ }, new Map<string, { key: string; projectId: number; projectName: string; projectColor: string; description: string; latestStartTime: string; joined: boolean; entries: Entry[] }>()).values());
  const selectedGroups = historyGroups.filter(group => selectedActivityKeys.includes(group.key));
+ const selectableGroups = historyGroups.filter(group => !group.joined);
+ const selectedProjectId = selectedGroups[0]?.projectId;
+ const historyRows = Array.from(entries.filter(entry => entry.endTime).reduce((acc, entry) => {
+   const joined = entry.activityDurationMinutes != null && entry.activityId != null;
+   const key = joined ? `joined:${entry.activityId}` : `entry:${entry.id}`;
+   const row = acc.get(key) ?? { key, joined, entries: [] as Entry[] };
+   row.entries.push(entry);
+   acc.set(key, row);
+   return acc;
+ }, new Map<string, { key: string; joined: boolean; entries: Entry[] }>()).values());
 
  useEffect(refresh, []);
 
@@ -57,12 +70,17 @@ export default function EntriesPage() {
    }
  }
 
- async function deleteActivity(entry: Entry) {
-   if (!window.confirm(`Deletar a atividade "${entry.description}"?`)) return;
+ async function deleteActivity(entry: Entry, groupEntries: Entry[] = []) {
+   const isJoined = entry.activityDurationMinutes != null && entry.activityId != null;
+   const confirmation = isJoined
+     ? `Deletar a atividade juntada "${entry.description}" e seus ${groupEntries.length} registros?`
+     : `Deletar a atividade "${entry.description}"?`;
+   if (!window.confirm(confirmation)) return;
 
    try {
      setDeletingId(entry.id);
-     await api(`/time-entries/${entry.id}`, { method: "DELETE" });
+     if (isJoined) await api(`/time-entries/group/${entry.activityId}`, { method: "DELETE" });
+     else await api(`/time-entries/${entry.id}`, { method: "DELETE" });
      setMessage("Atividade deletada.");
      refresh();
    } catch (e) {
@@ -82,17 +100,20 @@ export default function EntriesPage() {
    try {
      if (selectedGroups.length < 2) throw new Error("Selecione pelo menos duas atividades.");
      if (new Set(selectedGroups.map(group => group.projectId)).size !== 1) throw new Error("As atividades devem pertencer ao mesmo projeto.");
+     if (!groupDescription.trim()) throw new Error("Informe uma descrição para a atividade juntada.");
      const [hours, minutes] = groupDuration.split(":").map(Number);
      if (!Number.isInteger(hours) || !Number.isInteger(minutes) || hours < 0 || minutes < 0 || minutes > 59 || (hours === 0 && minutes === 0)) throw new Error("Informe uma duração válida.");
      await api("/time-entries/group", {
        method: "POST",
        body: JSON.stringify({
          timeEntryIds: selectedGroups.flatMap(group => group.entries.map(entry => entry.id)),
-         totalDurationMinutes: hours * 60 + minutes
+         totalDurationMinutes: hours * 60 + minutes,
+         description: groupDescription.trim()
        })
      });
      setMessage("Atividades juntadas com sucesso.");
      setSelectedActivityKeys([]);
+     setGroupDescription("");
      setIsGrouping(false);
      refresh();
    } catch (error) {
@@ -245,24 +266,32 @@ export default function EntriesPage() {
            </button>
          )}
        </div>
-       <p className="mb-4 text-sm text-slate-500">Últimas 100 atividades</p>
+       <p className="mb-4 text-sm text-slate-500">Últimas 100 atividades. Atividades juntadas aparecem consolidadas em uma única linha.</p>
        {user?.role === "Admin" && isGrouping && (
          <div className="mb-5 rounded-lg border border-indigo-100 bg-indigo-50 p-4">
            <p className="mb-3 text-sm text-indigo-900">Selecione atividades encerradas do mesmo projeto.</p>
            <div className="grid gap-2 md:grid-cols-2">
-             {historyGroups.map(group => (
+             {selectableGroups.map(group => {
+               const checked = selectedActivityKeys.includes(group.key);
+               const participants = Array.from(new Map(group.entries.map(entry => [entry.userId ?? entry.username ?? String(entry.id), entry.username || "Usuário"])).values());
+               return (
                <label key={group.key} className="flex cursor-pointer items-start gap-3 rounded-lg bg-white p-3 ring-1 ring-indigo-100">
-                 <input type="checkbox" checked={selectedActivityKeys.includes(group.key)} onChange={() => toggleActivity(group.key)} className="mt-1" />
+                 <input type="checkbox" checked={checked} disabled={!checked && selectedProjectId != null && group.projectId !== selectedProjectId} onChange={() => toggleActivity(group.key)} className="mt-1 disabled:cursor-not-allowed disabled:opacity-40" />
                  <span className="min-w-0 text-sm">
                    <span className="flex items-center gap-2 font-medium text-slate-700"><span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: group.projectColor }} />{group.projectName}</span>
                    <span className="mt-1 block truncate text-slate-600">{group.description}</span>
-                   <span className="mt-1 block text-xs text-slate-500">{group.entries.length} registro{group.entries.length > 1 ? "s" : ""} · {group.entries.map(entry => entry.username || "Usuário").join(", ")}</span>
+                   <span className="mt-1 block text-xs text-slate-500">{new Date(group.latestStartTime).toLocaleDateString("pt-BR")} · {group.entries.length} registro{group.entries.length > 1 ? "s" : ""} · {participants.join(", ")}</span>
                  </span>
                </label>
-             ))}
+             ); })}
+             {selectableGroups.length === 0 && <p className="rounded-lg bg-white p-3 text-sm text-slate-500">Não há atividades disponíveis para juntar.</p>}
            </div>
            {selectedGroups.length >= 2 && (
              <form onSubmit={groupActivities} className="mt-4 flex flex-col gap-3 border-t border-indigo-200 pt-4 sm:flex-row sm:items-end">
+               <label className="flex flex-1 flex-col gap-1 text-sm text-slate-700">
+                 <span>Descrição da atividade juntada</span>
+                 <input type="text" value={groupDescription} onChange={event => setGroupDescription(event.target.value)} maxLength={1000} required placeholder="Descreva a atividade consolidada" />
+               </label>
                <label className="flex flex-col gap-1 text-sm text-slate-700">
                  <span>Hora total da atividade</span>
                  <input
@@ -286,7 +315,7 @@ export default function EntriesPage() {
          <table className="w-full text-left text-sm">
            <thead className="border-b text-slate-500">
              <tr>
-               <th className="p-2">Usuário</th>
+               <th className="p-2">Usuário / participantes</th>
                <th className="p-2">Data</th>
                <th className="p-2">Projeto</th>
                <th className="p-2">Descrição</th>
@@ -295,10 +324,24 @@ export default function EntriesPage() {
              </tr>
            </thead>
            <tbody>
-             {entries.map(e => (
-               <tr key={e.id} className="border-b">
-                 <td className="p-2">{e.username || "—"}</td>
-                 <td className="p-2">{new Date(e.startTime).toLocaleDateString("pt-BR")}</td>
+             {historyRows.map(row => {
+               const e = row.entries[0];
+               const newestEntry = row.entries.reduce((latest, entry) => Date.parse(entry.startTime) > Date.parse(latest.startTime) ? entry : latest, e);
+               const participants = Array.from(new Map(row.entries.map(entry => [entry.userId ?? entry.username ?? String(entry.id), entry.username || "Usuário"])).entries());
+               const durationMs = row.joined
+                 ? (e.activityDurationMinutes ?? 0) * 60_000
+                 : e.endTime ? new Date(e.endTime).getTime() - new Date(e.startTime).getTime() : 0;
+               return (
+               <tr key={row.key} className="border-b">
+                 <td className="p-2">
+                   {row.joined && participants.length > 1 ? (
+                     <details className="min-w-36">
+                       <summary className="cursor-pointer text-indigo-700">Ver {participants.length} participantes</summary>
+                       <ul className="mt-2 space-y-1 rounded border bg-white p-2 text-xs text-slate-700">{participants.map(([id, name]) => <li key={id}>{name}</li>)}</ul>
+                     </details>
+                   ) : row.joined ? participants[0]?.[1] : e.username || "—"}
+                 </td>
+                 <td className="p-2">{new Date(row.joined ? newestEntry.startTime : e.startTime).toLocaleDateString("pt-BR")}</td>
                  <td className="p-2">
                    <span className="inline-flex items-center gap-2">
                      <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: e.projectColor }} />
@@ -306,12 +349,12 @@ export default function EntriesPage() {
                    </span>
                  </td>
                  <td className="p-2">{e.description}</td>
-                 <td className="p-2">{e.endTime ? formatDurationMs(new Date(e.endTime).getTime() - new Date(e.startTime).getTime()) : "Em curso"}</td>
+                 <td className="p-2">{formatDurationMs(durationMs)}</td>
                  {user?.role === "Admin" && (
                    <td className="p-2">
                      <button
                        type="button"
-                       onClick={() => deleteActivity(e)}
+                       onClick={() => deleteActivity(e, row.entries)}
                        disabled={deletingId === e.id}
                        className="rounded bg-red-600 px-2 py-1 text-xs font-medium text-white disabled:cursor-not-allowed disabled:bg-slate-300"
                      >
@@ -320,7 +363,7 @@ export default function EntriesPage() {
                    </td>
                  )}
                </tr>
-             ))}
+             ); })}
            </tbody>
          </table>
        </div>
